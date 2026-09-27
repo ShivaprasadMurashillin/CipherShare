@@ -47,6 +47,17 @@ This deployment is suitable for a controlled academic demo only. It does not yet
 
 ## Demonstrate TLS eavesdropping and stored-file integrity
 
+## Signatures, access roles, replay attempts, and audit-chain demo
+
+- **Ed25519 file signature:** each upload gets an account signing keypair. The private key is AES-GCM-wrapped under `FILE_MASTER_KEY_B64`; only the public key is kept in raw form. The owner-associated signature covers the file ID and SHA-256 of the plaintext. On download, CipherShare first checks AES-GCM, then the digest and signature, before sending the file. The Security demo page shows the signature status and a short public-key ID. This is an academic authenticity demonstration, not strong legal non-repudiation: the server holds the wrapping master key and can technically use the account key.
+- **RBAC:** all accounts start as `user`. Generate a one-time token locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`; set it as `ADMIN_SETUP_TOKEN` in Render's environment, restart, sign in to the chosen account, open **Access control**, and claim the role with the token. Remove the token from Render immediately afterward. Admins can view system-wide audit events; the role does not expand access to other users' file contents. Do not share the setup token or grant roles directly by editing the database.
+- **Replay demonstration:** create a share with a one-download limit, then download once as the intended recipient. Revisit the same share URL and attempt again. The second request is refused with HTTP 410 and records `REPLAY_ATTEMPT` plus `SHARE_REPLAY_BLOCKED`; it does not consume another download.
+- **Tamper-evident audit chain:** open **Audit** to see the chain verification state and head SHA-256. Use **Simulate audit-record tampering** to modify an in-memory copy of one audit event. Verification should report a broken chain, while the database remains unchanged; the simulation itself is then appended to the real chain. A hash chain detects edits when checked, but an attacker able to rewrite the entire SQLite database can recompute it. Production needs an externally anchored signed checkpoint or a separate append-only logging service.
+
+Legacy database rows are migrated when the app starts. Existing uploads made before signatures were added remain downloadable after AES-GCM verification, but are clearly marked unsigned; re-upload harmless demo files after the upgrade to demonstrate signature verification. Keep the same `FILE_MASTER_KEY_B64` across restarts, backups, and redeployments or encrypted files and wrapped signing keys will become unreadable.
+
+The normal user audit page is scoped to events for that account and its owned files. Only the bootstrapped admin can open `/admin/audit` for the global event view.
+
 ### Public Render HTTPS capture (client side)
 
 1. Open Wireshark on your laptop and capture on the active Wi-Fi/Ethernet adapter.

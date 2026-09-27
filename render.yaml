@@ -15,6 +15,8 @@ services:
         generateValue: true
       - key: FILE_MASTER_KEY_B64
         sync: false
+      - key: ADMIN_SETUP_TOKEN
+        sync: false
       - key: DATABASE_PATH
         value: /var/data/secure_share.sqlite3
       - key: STORAGE_PATH
