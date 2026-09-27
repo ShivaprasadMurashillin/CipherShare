@@ -211,6 +211,119 @@ def dashboard():
     return render_template("dashboard.html", files=files, shares=shares, events=events)
 
 
+def stored_file_path(file):
+    """Resolve only the expected blob directly under configured file storage."""
+    candidate = Path(file["blob_path"])
+    if candidate.name != f"{file['id']}.blob":
+        return None
+    resolved = candidate.resolve()
+    if resolved.parent != STORE.resolve():
+        return None
+    return resolved
+
+
+def verify_ciphertext(file, blob: bytes) -> str:
+    """Return a display status after real AES-GCM verification; never expose keys."""
+    if len(blob) < 28:  # 12-byte nonce plus 16-byte GCM tag, minimum
+        return "TAMPERED"
+    try:
+        key = AESGCM(master_key()).decrypt(
+            file["wrap_nonce"], file["wrapped_key"], b"secure-share:file-key:v1"
+        )
+    except (InvalidTag, RuntimeError):
+        return "KEY_UNAVAILABLE"
+    try:
+        AESGCM(key).decrypt(blob[:12], blob[12:], None)
+    except InvalidTag:
+        return "TAMPERED"
+    return "VALID"
+
+
+@app.get("/security")
+@login_required
+def security_demo():
+    db = connect()
+    owned_files = db.execute(
+        "SELECT * FROM files WHERE owner_id=? ORDER BY created_at DESC",
+        (g.user["id"],),
+    ).fetchall()
+    inspections = []
+    for file in owned_files:
+        path = stored_file_path(file)
+        item = {
+            "id": file["id"],
+            "original_name": file["original_name"],
+            "storage_name": path.name if path else "unavailable",
+            "size_bytes": None,
+            "sha256": None,
+            "preview": None,
+            "status": "MISSING",
+            "last_tamper": None,
+        }
+        if path:
+            try:
+                blob = path.read_bytes()
+                item["size_bytes"] = len(blob)
+                item["sha256"] = hashlib.sha256(blob).hexdigest()
+                item["preview"] = " ".join(f"{byte:02X}" for byte in blob[:24])
+                item["status"] = verify_ciphertext(file, blob)
+            except OSError:
+                item["status"] = "MISSING"
+        last_tamper = db.execute(
+            "SELECT detail FROM audit WHERE file_id=? AND event='TAMPER_TEST' ORDER BY id DESC LIMIT 1",
+            (file["id"],),
+        ).fetchone()
+        if last_tamper:
+            item["last_tamper"] = last_tamper["detail"]
+        inspections.append(item)
+    return render_template("security.html", files=inspections)
+
+
+@app.post("/security/tamper/<file_id>")
+@login_required
+def tamper_demo(file_id):
+    db = connect()
+    file = db.execute(
+        "SELECT * FROM files WHERE id=? AND owner_id=?",
+        (file_id, g.user["id"]),
+    ).fetchone()
+    if not file:
+        abort(404)
+    path = stored_file_path(file)
+    if not path or not path.is_file():
+        flash("The stored encrypted file is unavailable.", "error")
+        return redirect(url_for("security_demo"))
+    try:
+        blob = path.read_bytes()
+    except OSError:
+        flash("The stored encrypted file could not be read.", "error")
+        return redirect(url_for("security_demo"))
+    if verify_ciphertext(file, blob) != "VALID":
+        flash("Tamper test requires a valid file. Re-upload the original file to restore it.", "error")
+        return redirect(url_for("security_demo"))
+
+    # Flip one bit in the first ciphertext byte, leaving nonce, key, and metadata intact.
+    changed = bytearray(blob)
+    changed[12] ^= 0x01
+    before_hash = hashlib.sha256(blob).hexdigest()
+    after_hash = hashlib.sha256(changed).hexdigest()
+    temporary = path.with_name(path.name + ".tamper-tmp")
+    try:
+        temporary.write_bytes(changed)
+        os.replace(temporary, path)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        flash("The controlled tamper test could not update the stored blob.", "error")
+        return redirect(url_for("security_demo"))
+
+    audit(
+        "TAMPER_TEST",
+        f"before_sha256={before_hash};after_sha256={after_hash};one_ciphertext_bit_flipped",
+        file_id,
+    )
+    flash("One ciphertext bit was changed. Re-upload the original file to restore it.", "success")
+    return redirect(url_for("security_demo"))
+
 @app.post("/upload")
 @login_required
 def upload():

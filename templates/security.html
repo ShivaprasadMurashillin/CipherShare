@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Security demo · CipherShare{% endblock %}
+{% block body %}
+<div class="heading"><div><div class="eyebrow">CRYPTOGRAPHIC INTEGRITY</div><h1>Security demo</h1><p class="muted">Inspect your stored encrypted blobs and run a controlled AES-GCM tamper test.</p></div><span class="status"><i></i>Owner only</span></div>
+<div class="security-note"><strong>What this demonstrates</strong><p>SHA-256 is shown as a ciphertext fingerprint for comparison. AES-256-GCM authentication is the actual integrity check. The key and full storage path are never shown.</p></div>
+{% for file in files %}
+<section class="inspect-card">
+  <div class="inspect-head"><div><div class="eyebrow">AES-256-GCM</div><h2>{{ file.original_name }}</h2><small>File ID: {{ file.id }}</small></div><span class="integrity {{ file.status|lower }}">{{ file.status|replace('_',' ') }}</span></div>
+  <dl class="inspect-grid"><dt>Stored blob</dt><dd>{{ file.storage_name }}</dd><dt>Stored size</dt><dd>{% if file.size_bytes is not none %}{{ file.size_bytes }} bytes{% else %}Unavailable{% endif %}</dd><dt>Current blob SHA-256</dt><dd class="hash">{% if file.sha256 %}{{ file.sha256 }}{% else %}Unavailable{% endif %}</dd></dl>
+  {% if file.preview %}<details class="cipher-preview"><summary>Show encrypted byte preview</summary><code>{{ file.preview }} …</code><small>Preview includes the nonce and the start of the encrypted payload.</small></details>{% endif %}
+  {% if file.last_tamper %}<div class="tamper-hash"><strong>Latest tamper-test evidence</strong><code>{{ file.last_tamper }}</code></div>{% endif %}
+  {% if file.status == 'VALID' %}<form method="post" action="{{ url_for('tamper_demo', file_id=file.id) }}" data-confirm="This permanently changes one ciphertext bit in this stored file. Downloads will fail until you re-upload the original. Continue?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="danger">Tamper this stored file</button></form>{% elif file.status == 'TAMPERED' %}<div class="tamper-warning">AES-GCM verification failed. Downloads are blocked. Re-upload the original as a new file to restore a working copy; existing shares for this file will remain unusable.</div>{% elif file.status == 'KEY_UNAVAILABLE' %}<div class="tamper-warning">The wrapped key could not be verified. Check the deployment key and stored key metadata before interpreting the file status.</div>{% endif %}
+</section>
+{% else %}<div class="empty">Upload a file first, then return here to inspect its encrypted storage.</div>{% endfor %}
+{% endblock %}
