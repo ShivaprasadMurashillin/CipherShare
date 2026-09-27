@@ -294,34 +294,38 @@ def tamper_demo(file_id):
         flash("The stored encrypted file is unavailable.", "error")
         return redirect(url_for("security_demo"))
     try:
-        blob = path.read_bytes()
+        original_blob = path.read_bytes()
     except OSError:
         flash("The stored encrypted file could not be read.", "error")
         return redirect(url_for("security_demo"))
-    if verify_ciphertext(file, blob) != "VALID":
-        flash("Tamper test requires a valid file. Re-upload the original file to restore it.", "error")
+    if verify_ciphertext(file, original_blob) != "VALID":
+        flash("Tamper simulation requires a valid stored file. Inspect its status before continuing.", "error")
         return redirect(url_for("security_demo"))
 
-    # Flip one bit in the first ciphertext byte, leaving nonce, key, and metadata intact.
-    changed = bytearray(blob)
-    changed[12] ^= 0x01
-    before_hash = hashlib.sha256(blob).hexdigest()
-    after_hash = hashlib.sha256(changed).hexdigest()
-    temporary = path.with_name(path.name + ".tamper-tmp")
-    try:
-        temporary.write_bytes(changed)
-        os.replace(temporary, path)
-    except OSError:
-        temporary.unlink(missing_ok=True)
-        flash("The controlled tamper test could not update the stored blob.", "error")
-        return redirect(url_for("security_demo"))
-
-    audit(
-        "TAMPER_TEST",
-        f"before_sha256={before_hash};after_sha256={after_hash};one_ciphertext_bit_flipped",
-        file_id,
+    # Modify only an in-memory copy so this repeatable demonstration never damages storage.
+    modified_blob = bytearray(original_blob)
+    modified_blob[12] ^= 0x01
+    before_hash = hashlib.sha256(original_blob).hexdigest()
+    after_hash = hashlib.sha256(modified_blob).hexdigest()
+    key = AESGCM(master_key()).decrypt(
+        file["wrap_nonce"], file["wrapped_key"], b"secure-share:file-key:v1"
     )
-    flash("One ciphertext bit was changed. Re-upload the original file to restore it.", "success")
+    try:
+        AESGCM(key).decrypt(bytes(modified_blob[:12]), bytes(modified_blob[12:]), None)
+    except InvalidTag:
+        audit(
+            "TAMPER_TEST",
+            f"simulation=in-memory;before_sha256={before_hash};after_sha256={after_hash};result=InvalidTag;stored_blob=unchanged",
+            file_id,
+        )
+        audit(
+            "INTEGRITY_FAILURE",
+            "AES-GCM authentication failed in tamper simulation; stored blob unchanged",
+            file_id,
+        )
+        flash("Tampering detected: AES-GCM rejected the modified copy. The stored file was not changed.", "success")
+    else:
+        flash("Unexpected result: modified copy passed authentication.", "error")
     return redirect(url_for("security_demo"))
 
 @app.post("/upload")

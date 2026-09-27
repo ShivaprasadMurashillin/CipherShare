@@ -11,3 +11,8 @@ document.addEventListener('click', async (event) => {
     button.textContent = 'Copied';
   }
 });
+
+document.addEventListener('submit', (event) => {
+  const form = event.target.closest('form[data-confirm]');
+  if (form && !window.confirm(form.dataset.confirm)) event.preventDefault();
+});

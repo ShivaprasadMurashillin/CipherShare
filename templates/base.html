@@ -2,6 +2,6 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}CipherShare{% endblock %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
 <body><header class="top"><a class="brand" href="{{ url_for('home') }}"><span class="mark">C</span> CipherShare</a>
-{% if current_user %}<nav><a href="{{ url_for('dashboard') }}">Files</a><a href="{{ url_for('audit_page') }}">Audit</a><span>{{ current_user.email }}</span><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link" type="submit">Sign out</button></form></nav>{% endif %}</header>
+{% if current_user %}<nav><a href="{{ url_for('dashboard') }}">Files</a><a href="{{ url_for('security_demo') }}">Security demo</a><a href="{{ url_for('audit_page') }}">Audit</a><span>{{ current_user.email }}</span><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link" type="submit">Sign out</button></form></nav>{% endif %}</header>
 <main>{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="notice {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main>
 <footer>Encrypted at rest · AES-256-GCM · Access is authenticated, scoped and time-limited</footer><script src="{{ url_for('static', filename='app.js') }}" defer></script></body></html>
