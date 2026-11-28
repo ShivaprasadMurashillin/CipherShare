@@ -1,15 +1,27 @@
 # CipherShare
 
-CipherShare is a small academic secure-file-sharing demonstrator for the
-Cryptography and Network Security course. It shows how authenticated users can
-upload an encrypted file, create a restricted share, and verify the security
-events produced by the system.
+Secure, authenticated file sharing for a controlled academic environment.
 
-This repository is the deployment copy. It deliberately does not contain local
-`.env` values, database files, uploaded blobs, certificates, private keys, or
-presentation/build artifacts.
+CipherShare is a Flask application that encrypts files before storage and
+provides recipient-bound, time-limited sharing. It was developed as a
+Cryptography and Network Security course project to demonstrate protection of
+data in transit, protection of data at rest, access control, replay resistance,
+integrity verification, and security auditing.
 
-## Implemented security features
+This repository contains the runnable application and its deployment
+configuration. Runtime secrets, user data, encrypted uploads, certificates,
+database files, and generated presentation/build artifacts are intentionally
+excluded from version control.
+
+## Why CipherShare
+
+Conventional file-sharing links are often easy to forward, remain valid for too
+long, and provide limited evidence of who accessed a file. CipherShare binds a
+share to an intended account and enforces expiry, download limits, and
+revocation. Files are encrypted before they reach persistent storage, while
+authenticated transport protects the client-to-server connection.
+
+## Capabilities and security controls
 
 - Password hashing with scrypt.
 - CSRF protection and security response headers.
@@ -28,6 +40,27 @@ presentation/build artifacts.
   view.
 - Local and same-Wi-Fi share URLs. The application detects the laptop's LAN
   address when a share is created.
+
+## Technology stack
+
+- **Application:** Python, Flask, Jinja templates, JavaScript
+- **Cryptography:** AES-256-GCM, Ed25519, SHA-256, scrypt
+- **Data layer:** SQLite for metadata and audit records; filesystem storage for
+  encrypted blobs
+- **Production serving:** Gunicorn behind Render's HTTPS edge
+- **Verification:** Wireshark captures, application security checks, replay
+  tests, and audit-chain verification
+
+## Application flow
+
+1. A user registers or signs in; the password is stored only as a scrypt hash.
+2. The selected file is encrypted with a fresh per-file AES-GCM key.
+3. The encrypted blob and wrapped key are stored; plaintext is discarded.
+4. The owner creates a recipient-bound share with an expiry and download limit.
+5. The recipient signs in, and the server verifies authorization, expiry,
+   replay state, AES-GCM authentication, the plaintext digest, and the Ed25519
+   signature before returning the file.
+6. Security-relevant actions are appended to the account audit trail.
 
 ## Important project paths
 
@@ -50,7 +83,7 @@ From PowerShell in this folder:
 
 ```powershell
 py -m venv .venv
-.\\.venv\\Scripts\\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
